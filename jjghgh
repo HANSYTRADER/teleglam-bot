@@ -1,0 +1,89 @@
+import yfinance as yf
+import pandas as pd
+from telegram import Bot
+import time
+
+TOKEN = "WEKA_TOKEN_YAKO"
+CHAT_ID = "6948728190"
+
+bot = Bot(token=TOKEN)
+
+pairs = ["EURUSD=X", "GBPUSD=X", "USDJPY=X", "AUDUSD=X"]
+
+def get_data(pair):
+    return yf.download(pair, period="1d", interval="1m")
+
+def add_indicators(df):
+    df['EMA20'] = df['Close'].ewm(span=20).mean()
+    return df
+
+def support_resistance(df):
+    support = df['Low'].rolling(30).min().iloc[-1]
+    resistance = df['High'].rolling(30).max().iloc[-1]
+    return support, resistance
+
+def engulfing(df):
+    last = df.iloc[-1]
+    prev = df.iloc[-2]
+
+    bullish = prev['Close'] < prev['Open'] and last['Close'] > last['Open'] and last['Close'] > prev['Open']
+    bearish = prev['Close'] > prev['Open'] and last['Close'] < last['Open'] and last['Close'] < prev['Open']
+
+    return bullish, bearish
+
+def check_signal(df, pair):
+    last = df.iloc[-1]
+    support, resistance = support_resistance(df)
+    bullish, bearish = engulfing(df)
+
+    conditions_buy = 0
+    conditions_sell = 0
+
+    # Trend
+    if last['Close'] > last['EMA20']:
+        conditions_buy += 1
+    else:
+        conditions_sell += 1
+
+    # Zone
+    if last['Close'] <= support * 1.01:
+        conditions_buy += 1
+    if last['Close'] >= resistance * 0.99:
+        conditions_sell += 1
+
+    # Pattern
+    if bullish:
+        conditions_buy += 1
+    if bearish:
+        conditions_sell += 1
+
+    # FINAL SIGNAL
+    if conditions_buy >= 3:
+        send_signal(pair, "BUY", last, support, resistance)
+
+    elif conditions_sell >= 3:
+        send_signal(pair, "SELL", last, support, resistance)
+
+def send_signal(pair, signal, last, support, resistance):
+    message = f"""
+🔥 PRO SIGNAL 🔥
+
+Pair: {pair}
+Type: {signal}
+
+Entry: {last['Close']}
+Support: {support}
+Resistance: {resistance}
+
+⏰ Entry Time: NOW
+📊 Strategy: Sniper Confirmed
+    """
+    bot.send_message(chat_id=CHAT_ID, text=message)
+
+while True:
+    for pair in pairs:
+        df = get_data(pair)
+        df = add_indicators(df)
+        check_signal(df, pair)
+
+    time.sleep(60)
